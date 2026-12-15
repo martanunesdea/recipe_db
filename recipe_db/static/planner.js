@@ -162,21 +162,30 @@
     return { refresh: updateState, close: close };
   }
 
-  // Only offer leftovers from meals on or before the chosen date.
+  // Only offer leftovers from meals before the chosen date and meal (lunch comes before dinner).
+  // Options are rebuilt rather than hidden: Safari ignores hidden <option>s.
   function setupLeftoverFilter(form) {
     var dateInput = form.querySelector("#meal-date");
+    var typeInput = form.querySelector("#meal-type");
     var select = form.querySelector("#meal-leftover");
-    if (!dateInput || !select) return;
+    if (!dateInput || !select) return null;
+    var all = Array.prototype.slice.call(select.options).filter(function (o) { return o.dataset.date; });
+    function slot(d, t) { return d + (t === "dinner" ? "~2" : "~1"); }
     function update() {
-      var d = dateInput.value;
-      Array.prototype.forEach.call(select.options, function (opt) {
-        if (!opt.dataset.date) return;
-        opt.hidden = !!d && opt.dataset.date > d;
-        if (opt.hidden && opt.selected) select.value = "";
+      var current = select.value;
+      var target = dateInput.value ? slot(dateInput.value, typeInput ? typeInput.value : "dinner") : null;
+      all.forEach(function (o) { if (o.parentNode) select.removeChild(o); });
+      all.forEach(function (o) {
+        if (!target || slot(o.dataset.date, o.dataset.mealType) < target) select.appendChild(o);
       });
+      select.value = all.some(function (o) { return o.parentNode && o.value === current; }) ? current : "";
+      select.disabled = select.options.length <= 1;
+      select.options[0].text = select.disabled ? "— No earlier meals with spare portions —" : "— Not specified —";
     }
     dateInput.addEventListener("change", update);
+    if (typeInput) typeInput.addEventListener("change", update);
     update();
+    return update;
   }
 
   var dataEl = document.getElementById("meal-autocomplete-data");

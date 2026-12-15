@@ -76,9 +76,18 @@ def test_meal_validation(client, auth, app):
     assert meals(app) == []
 
 
+YESTERDAY = (TODAY - timedelta(days=1)).isoformat()
+
+
+def leftover_choices(client, **query):
+    page = client.get("/meals/new", query_string=query).data.decode()
+    select = page[page.index('id="meal-leftover"'):]
+    return select[:select.index("</select>")]
+
+
 def test_leftovers_link(client, auth, app):
     auth.login()
-    add_meal(client, date=(TODAY - timedelta(days=1)).isoformat())
+    add_meal(client, date=YESTERDAY, makes_for="4")
     add_meal(client, meal_type="lunch", title="Leftovers", leftover_of="1")
     assert meals(app)[1]["leftover_of"] == 1
     assert "from Carrot soup" in client.get("/").data.decode()
@@ -87,9 +96,60 @@ def test_leftovers_link(client, auth, app):
 
 def test_leftovers_from_a_free_text_meal(client, auth, app):
     auth.login()
-    add_meal(client, title="Carrot traybake")
-    add_meal(client, title="Work lunch", meal_type="lunch", leftover_of="1")
+    add_meal(client, title="Carrot traybake", date=YESTERDAY, makes_for="3")
+    add_meal(client, title="Work lunch", meal_type="lunch", makes_for="1", leftover_of="1")
     assert "from Carrot traybake" in client.get("/").data.decode()
+
+
+def test_leftovers_must_come_from_an_earlier_meal(client, auth, app):
+    auth.login()
+    add_meal(client, makes_for="4")  # today's dinner
+    tomorrow = (TODAY + timedelta(days=1)).isoformat()
+    add_meal(client, title="Tomato pasta", date=tomorrow, makes_for="4")
+    for kwargs in ({"meal_type": "lunch"}, {"meal_type": "dinner"}):  # same day: lunch is before dinner
+        response = add_meal(client, title="Leftovers", leftover_of="1", makes_for="1", **kwargs)
+        assert "earlier meal" in response.data.decode()
+    response = add_meal(client, title="Leftovers", leftover_of="2", makes_for="1")
+    assert "earlier meal" in response.data.decode()
+    assert len(meals(app)) == 2
+    # The picker for today's lunch doesn't offer today's dinner or tomorrow's meal.
+    choices = leftover_choices(client, date=TODAY.isoformat(), meal_type="lunch")
+    assert "Carrot soup" not in choices and "Tomato pasta" not in choices
+    # Tomorrow's lunch can use today's dinner.
+    assert "Carrot soup (2 spare)" in leftover_choices(client, date=tomorrow, meal_type="lunch")
+
+
+def test_meal_eaten_by_whole_household_has_no_leftovers(client, auth, app):
+    auth.login()
+    add_meal(client, date=YESTERDAY, makes_for="2")  # household of 2 eats it all
+    assert "Carrot soup" not in leftover_choices(client)
+    response = add_meal(client, title="Leftovers", leftover_of="1", makes_for="1")
+    assert "doesn&#39;t leave any spare portions" in response.data.decode()
+    assert len(meals(app)) == 1
+
+
+def test_spare_portions_account_for_slot_and_claims(client, auth, app):
+    auth.login()
+    # Household of 2: one has curry made for 4, the other has cheese on toast -> 3 spare.
+    add_meal(client, title="Tomato pasta", date=YESTERDAY, makes_for="4")
+    add_meal(client, title="Cheese on toast", date=YESTERDAY, makes_for="1")
+    assert "Tomato pasta (3 spare)" in leftover_choices(client)
+    assert "Cheese on toast" not in leftover_choices(client)
+    add_meal(client, title="Leftovers", meal_type="lunch", leftover_of="1", makes_for="2")
+    assert "Tomato pasta (1 spare)" in leftover_choices(client)
+    response = add_meal(client, title="Leftovers", leftover_of="1", makes_for="2")
+    assert "only has 1 spare portion." in response.data.decode()
+    add_meal(client, title="Leftovers", leftover_of="1", makes_for="1")
+    assert "Tomato pasta" not in leftover_choices(client)
+    # Editing a leftovers entry still offers its own source.
+    assert "Tomato pasta (2 spare)" in client.get("/meals/3/edit").data.decode()
+
+
+def test_skipped_meal_has_no_leftovers(client, auth):
+    auth.login()
+    add_meal(client, date=YESTERDAY, makes_for="4")
+    client.post("/meals/1/toggle-cooked")
+    assert "Carrot soup" not in leftover_choices(client)
 
 
 def test_edit_skip_and_delete_meal(client, auth, app):
@@ -148,10 +208,9 @@ def test_renamed_recipe_updates_calendar(client, auth):
 
 def test_leftover_options_skip_eating_out_and_list_recent_first(client, auth):
     auth.login()
-    add_meal(client, title="Eating out", date=(TODAY - timedelta(days=1)).isoformat())
-    add_meal(client, title="Carrot traybake", date=(TODAY - timedelta(days=3)).isoformat())
-    add_meal(client, title="Tomato pasta", date=(TODAY - timedelta(days=2)).isoformat())
-    page = client.get("/meals/new").data.decode()
-    form = page[page.index('id="meal-leftover"'):]
-    assert "Eating out" not in form[:form.index("</select>")]
-    assert form.index("Tomato pasta") < form.index("Carrot traybake")
+    add_meal(client, title="Eating out", date=(TODAY - timedelta(days=1)).isoformat(), makes_for="4")
+    add_meal(client, title="Carrot traybake", date=(TODAY - timedelta(days=3)).isoformat(), makes_for="4")
+    add_meal(client, title="Tomato pasta", date=(TODAY - timedelta(days=2)).isoformat(), makes_for="4")
+    choices = leftover_choices(client)
+    assert "Eating out" not in choices
+    assert choices.index("Tomato pasta") < choices.index("Carrot traybake")

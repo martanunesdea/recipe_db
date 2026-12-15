@@ -36,14 +36,15 @@
     <input type="number" name="makes_for" id="meal-makes-for" min="1" max="20" value="{{ meal.makes_for if meal else g.user.household_size }}" required>
   </div>
 </div>
+<p class="hint" style="margin-top:-.5rem">Cooking extra? Make it for more than {{ g.user.household_size }} and the spare portions can be planned as leftovers later.</p>
 
 <div class="field" id="leftover-field">
-  <label for="meal-leftover">Leftovers from <span class="hint">optional</span></label>
+  <label for="meal-leftover">Leftovers from <span class="hint">optional · earlier meals with spare portions</span></label>
   <select name="leftover_of" id="meal-leftover">
     <option value="">— Not specified —</option>
     {% for m in leftover_options if not (meal and meal.id == m.id) %}
-      <option value="{{ m.id }}" data-date="{{ m.date }}" {% if meal and meal.leftover_of == m.id %}selected{% endif %}>
-        {{ m.date|nice_date }} {{ m.meal_type }}: {{ meal_name(m) }}
+      <option value="{{ m.id }}" data-date="{{ m.date }}" data-meal-type="{{ m.meal_type }}" {% if meal and meal.leftover_of == m.id %}selected{% endif %}>
+        {{ m.date|nice_date }} {{ m.meal_type }}: {{ meal_name(m) }} ({{ m.spare }} spare)
       </option>
     {% endfor %}
   </select>

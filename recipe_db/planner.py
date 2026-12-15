@@ -63,20 +63,61 @@ def is_leftovers(title):
     return "leftover" in (title or "").lower()
 
 
+# How far back the leftovers picker looks.
+LEFTOVER_DAYS = 7
+
 # Meals that can't leave leftovers to point back to.
 NOT_LEFTOVER_SOURCES = {"eating out", "packed lunch", "work lunch"}
 
 
-def leftover_sources(user_id, around, days_back=7, days_forward=21):
-    """Meals a leftovers entry can point back to, most recent first."""
-    rows = meals_between(user_id, around - timedelta(days=days_back), around + timedelta(days=days_forward))
-    sources = [
-        m for m in rows
-        if not m["leftover_of"]
-        and not is_leftovers(meal_name(m))
-        and meal_name(m).strip().lower() not in NOT_LEFTOVER_SOURCES
-    ]
-    return sorted(sources, key=lambda m: (m["date"], m["meal_type"] == "dinner"), reverse=True)
+def slot_key(day, meal_type):
+    """Orders meals in time: lunch comes before dinner on the same day."""
+    return (str(day), MEAL_TYPES.index(meal_type))
+
+
+def leftover_sources(user, start, end, before=None, exclude_meal_id=None):
+    """Meals in [start, end] that still have spare portions, most recent first.
+
+    A meal has spare portions when it makes for more people than eat it. The household is
+    shared out across the entries in a slot, smallest first (so with curry for 4 and cheese on
+    toast for 1, one person has each and the curry has 3 spare). Portions already claimed by
+    other leftovers entries are subtracted. `before` = (date, meal_type)
+    keeps only meals that come before that slot; `exclude_meal_id` is the leftovers entry being
+    edited, so its own claim doesn't count.
+    """
+    rows = meals_between(user["id"], start, end)
+    by_slot = {}
+    for m in rows:
+        by_slot.setdefault((m["date"], m["meal_type"]), []).append(m)
+    eaters = {}
+    for entries in by_slot.values():
+        people = user["household_size"]
+        for m in sorted(entries, key=lambda e: (e["makes_for"], e["id"])):
+            eaters[m["id"]] = min(m["makes_for"], people)
+            people -= eaters[m["id"]]
+    claimed = {
+        row["leftover_of"]: row["portions"]
+        for row in get_db().execute(
+            "SELECT leftover_of, SUM(makes_for) AS portions FROM meals"
+            " WHERE user_id = ? AND leftover_of IS NOT NULL AND id != ? GROUP BY leftover_of",
+            (user["id"], exclude_meal_id or 0),
+        )
+    }
+    limit = slot_key(*before) if before else None
+    sources = []
+    for m in rows:
+        name = meal_name(m)
+        if (m["leftover_of"] or not m["cooked"] or m["id"] == exclude_meal_id or is_leftovers(name)
+                or name.strip().lower() in NOT_LEFTOVER_SOURCES):
+            continue
+        if limit and slot_key(m["date"], m["meal_type"]) >= limit:
+            continue
+        spare = m["makes_for"] - eaters[m["id"]] - claimed.get(m["id"], 0)
+        if spare > 0:
+            source = dict(m)
+            source["spare"] = spare
+            sources.append(source)
+    return sorted(sources, key=lambda m: slot_key(m["date"], m["meal_type"]), reverse=True)
 
 
 def find_recipe_by_title(user_id, title, preferred_id=None):
@@ -191,16 +232,38 @@ def parse_meal_form(form, user, meal_id=None):
         except ValueError:
             leftover_of = None
         source = get_db().execute(
-            "SELECT id FROM meals WHERE id = ? AND user_id = ?", (leftover_of, user["id"])
+            "SELECT * FROM meals WHERE id = ? AND user_id = ?", (leftover_of, user["id"])
         ).fetchone()
         if source is None or leftover_of == meal_id:
             errors.append("Leftovers must point to another meal on your calendar.")
             leftover_of = None
+        elif day is not None:
+            error = check_leftover_source(user, source, day, meal_type, makes_for, meal_id)
+            if error:
+                errors.append(error)
+                leftover_of = None
 
     cooked = 0 if form.get("skipped") else 1
     data = dict(date=day.isoformat() if day else "", meal_type=meal_type, recipe_id=recipe_id,
                 title=title, makes_for=makes_for, leftover_of=leftover_of, cooked=cooked)
     return data, errors
+
+
+def check_leftover_source(user, source, day, meal_type, makes_for, meal_id):
+    """Why `source` can't provide these leftovers, or None if it can."""
+    name = source["title"]
+    if slot_key(source["date"], source["meal_type"]) >= slot_key(day.isoformat(), meal_type):
+        return f"Leftovers must come from an earlier meal than this one, not {name}."
+    src_day = date.fromisoformat(source["date"])
+    match = [s for s in leftover_sources(user, src_day, src_day, exclude_meal_id=meal_id)
+             if s["id"] == source["id"]]
+    if not match:
+        return (f"{name} doesn't leave any spare portions: it makes for {source['makes_for']} "
+                f"and is eaten at that meal.")
+    if makes_for > match[0]["spare"]:
+        spare = match[0]["spare"]
+        return f"{name} only has {spare} spare portion{'s' if spare != 1 else ''}."
+    return None
 
 
 def safe_next(default):
@@ -213,10 +276,14 @@ def safe_next(default):
 
 def form_context(meal=None):
     anchor = parse_date(meal["date"], date.today()) if meal else date.today()
+    before = (anchor.isoformat(), meal["meal_type"]) if meal and meal.get("meal_type") in MEAL_TYPES else None
     return dict(
         meal=meal,
         meal_types=MEAL_TYPES,
-        leftover_options=leftover_sources(g.user["id"], anchor),
+        leftover_options=leftover_sources(
+            g.user, anchor - timedelta(days=LEFTOVER_DAYS), anchor, before=before,
+            exclude_meal_id=meal.get("id") if meal else None,
+        ),
         meal_name=meal_name,
         next_url=safe_next(url_for("index")),
         **title_options(g.user["id"]),
@@ -250,7 +317,8 @@ def index():
         showing_today=first <= date.today() <= last and request.args.get("week") is None,
         suggestions=get_suggestions(g.user),
         meal_types=MEAL_TYPES,
-        leftover_options=leftover_sources(g.user["id"], first, days_back=7, days_forward=21),
+        # The dialog can target any day shown, so offer everything; JS narrows it to earlier meals.
+        leftover_options=leftover_sources(g.user, first - timedelta(days=LEFTOVER_DAYS), last),
         meal_name=meal_name,
         today=date.today(),
         **title_options(g.user["id"]),
