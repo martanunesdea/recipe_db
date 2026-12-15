@@ -1,18 +1,27 @@
-from flask import Flask
+from collections.abc import Mapping
 import os
+
+from flask import Flask
 
 # create and configure the app
 def create_app(app_environment=None):
-    app = Flask(__name__, instance_relative_config=True)
+    """Create the app.
 
-    app.config.from_mapping(
-        SECRET_KEY='dev',
-        DATABASE='db.sqlite',
-    )
-
+    ``app_environment`` may be ``'production'`` (config is loaded from the
+    file named by the ``PROD_ENV`` env var), a mapping of config values that
+    override the defaults (used by the tests), or ``None`` for development.
+    """
     if app_environment == 'production':
         app = Flask(__name__)
         app.config.from_envvar('PROD_ENV')
+    else:
+        app = Flask(__name__, instance_relative_config=True)
+        app.config.from_mapping(
+            SECRET_KEY='dev',
+            DATABASE='db.sqlite',
+        )
+        if isinstance(app_environment, Mapping):
+            app.config.from_mapping(app_environment)
 
     # ensure the instance folder exists
     try:
