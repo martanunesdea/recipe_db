@@ -23,7 +23,7 @@ def user_register(form):
         "password": form["password"],
         "name": form["username"]
     }
-    user["password"] = generate_password_hash(form["password"])
+    user["password"] = generate_password_hash(form["password"], method="pbkdf2:sha256")
     return db_add_user(user)
 
 def user_authenticate(form):

@@ -2,7 +2,7 @@ import os
 import tempfile
 import pytest
 from recipe_db import create_app
-from recipe_db.db import get_db, init_app
+from recipe_db.db import get_db, init_db
 
 with open(os.path.join(os.path.dirname(__file__), 'data.sql'), 'rb') as f:
     _data_sql = f.read().decode('utf8')
@@ -17,7 +17,7 @@ def app():
     })
 
     with app.app_context():
-        init_app(app)
+        init_db()
         get_db().executescript(_data_sql)
 
 
