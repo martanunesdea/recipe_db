@@ -25,6 +25,29 @@ def init_db():
         db.executescript(f.read().decode("utf8"))
 
 
+SCHEMA_VERSION = 2
+
+
+def migrate():
+    """Bring an existing database up to SCHEMA_VERSION. Safe to run on every start."""
+    db = get_db()
+    tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+    if "meals" not in tables:
+        return  # not initialised yet: init-db creates the current schema
+    version = db.execute("PRAGMA user_version").fetchone()[0]
+    if version < 2:
+        # v2: meals.label became meals.title, and every meal has one.
+        columns = {r[1] for r in db.execute("PRAGMA table_info(meals)")}
+        if "label" in columns:
+            db.execute("ALTER TABLE meals RENAME COLUMN label TO title")
+            db.execute(
+                "UPDATE meals SET title = (SELECT r.title FROM recipes r WHERE r.id = meals.recipe_id)"
+                " WHERE title = '' AND recipe_id IS NOT NULL"
+            )
+        db.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+        db.commit()
+
+
 def import_recipes(user_id, recipes):
     """Insert a list of recipe dicts into a user's collection. Returns the number added."""
     db = get_db()

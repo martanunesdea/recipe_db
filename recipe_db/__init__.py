@@ -26,6 +26,8 @@ def create_app(test_config=None):
 
     from . import db
     db.init_app(app)
+    with app.app_context():
+        db.migrate()
 
     from . import auth, planner, recipes, settings
     app.register_blueprint(auth.bp)

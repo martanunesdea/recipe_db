@@ -12,7 +12,9 @@ from .suggestions import build_suggestions
 bp = Blueprint("planner", __name__)
 
 MEAL_TYPES = ("lunch", "dinner")
-QUICK_LABELS = ("Leftovers", "Eating out", "Packed lunch", "Takeaway", "Something quick")
+# Offered by the title autocomplete alongside the user's recipes.
+QUICK_TITLES = ("Leftovers", "Eating out", "Packed lunch", "Work lunch", "Takeaway")
+MAX_TITLE = 120
 
 
 # ---------- helpers ----------
@@ -40,8 +42,12 @@ def get_meal(meal_id):
 
 def meals_between(user_id, start, end):
     return get_db().execute(
-        "SELECT m.*, r.title AS recipe_title FROM meals m"
+        "SELECT m.*, r.title AS recipe_title,"
+        "  COALESCE(sr.title, s.title) AS leftover_title, s.date AS leftover_date"
+        " FROM meals m"
         " LEFT JOIN recipes r ON r.id = m.recipe_id"
+        " LEFT JOIN meals s ON s.id = m.leftover_of"
+        " LEFT JOIN recipes sr ON sr.id = s.recipe_id"
         " WHERE m.user_id = ? AND m.date BETWEEN ? AND ?"
         " ORDER BY m.date, m.meal_type, m.id",
         (user_id, start.isoformat(), end.isoformat()),
@@ -49,13 +55,40 @@ def meals_between(user_id, start, end):
 
 
 def meal_name(meal):
-    return meal["recipe_title"] or meal["label"] or "Untitled"
+    # A linked recipe's current title wins, so renaming a recipe updates the calendar.
+    return meal["recipe_title"] or meal["title"]
+
+
+def is_leftovers(title):
+    return "leftover" in (title or "").lower()
+
+
+# Meals that can't leave leftovers to point back to.
+NOT_LEFTOVER_SOURCES = {"eating out", "packed lunch", "work lunch"}
 
 
 def leftover_sources(user_id, around, days_back=7, days_forward=21):
-    """Recent recipe meals that a leftovers entry can point back to."""
+    """Meals a leftovers entry can point back to, most recent first."""
     rows = meals_between(user_id, around - timedelta(days=days_back), around + timedelta(days=days_forward))
-    return [m for m in rows if m["recipe_id"] is not None]
+    sources = [
+        m for m in rows
+        if not m["leftover_of"]
+        and not is_leftovers(meal_name(m))
+        and meal_name(m).strip().lower() not in NOT_LEFTOVER_SOURCES
+    ]
+    return sorted(sources, key=lambda m: (m["date"], m["meal_type"] == "dinner"), reverse=True)
+
+
+def find_recipe_by_title(user_id, title, preferred_id=None):
+    """The user's recipe whose title matches (ignoring case), or None for a free-text meal."""
+    rows = get_db().execute(
+        "SELECT id, title FROM recipes WHERE user_id = ? AND lower(trim(title)) = lower(?)",
+        (user_id, title.strip()),
+    ).fetchall()
+    for row in rows:
+        if row["id"] == preferred_id:
+            return row
+    return rows[0] if rows else None
 
 
 def build_weeks(user, anchor):
@@ -131,22 +164,17 @@ def parse_meal_form(form, user, meal_id=None):
         errors.append("Choose lunch or dinner.")
         meal_type = "dinner"
 
-    recipe_id = form.get("recipe_id") or None
-    if recipe_id is not None:
-        try:
-            recipe_id = int(recipe_id)
-        except ValueError:
-            recipe_id = None
-        row = get_db().execute(
-            "SELECT id FROM recipes WHERE id = ? AND user_id = ?", (recipe_id, user["id"])
-        ).fetchone()
-        if row is None:
-            errors.append("That recipe isn't in your collection.")
-            recipe_id = None
-
-    label = form.get("label", "").strip()[:120]
-    if recipe_id is None and not label:
-        errors.append("Pick a recipe or give the meal a label (e.g. “Eating out”).")
+    # One title field: if it names one of the user's recipes the meal is linked to it,
+    # otherwise it's a free-text meal ("Carrot traybake", "Eating out", "Leftovers").
+    title = " ".join(form.get("title", "").split())[:MAX_TITLE]
+    recipe_id = None
+    if not title:
+        errors.append("Give the meal a title, e.g. a recipe name, “Eating out” or “Leftovers”.")
+    else:
+        # recipe_id comes from the autocomplete; it only breaks ties between same-named recipes.
+        recipe = find_recipe_by_title(user["id"], title, form.get("recipe_id", type=int))
+        if recipe is not None:
+            recipe_id, title = recipe["id"], recipe["title"]
 
     try:
         makes_for = int(form.get("makes_for") or user["household_size"])
@@ -171,7 +199,7 @@ def parse_meal_form(form, user, meal_id=None):
 
     cooked = 0 if form.get("skipped") else 1
     data = dict(date=day.isoformat() if day else "", meal_type=meal_type, recipe_id=recipe_id,
-                label=label, makes_for=makes_for, leftover_of=leftover_of, cooked=cooked)
+                title=title, makes_for=makes_for, leftover_of=leftover_of, cooked=cooked)
     return data, errors
 
 
@@ -187,12 +215,22 @@ def form_context(meal=None):
     anchor = parse_date(meal["date"], date.today()) if meal else date.today()
     return dict(
         meal=meal,
-        recipes=list_recipes(g.user["id"]),
         meal_types=MEAL_TYPES,
-        quick_labels=QUICK_LABELS,
         leftover_options=leftover_sources(g.user["id"], anchor),
         meal_name=meal_name,
         next_url=safe_next(url_for("index")),
+        **title_options(g.user["id"]),
+    )
+
+
+def title_options(user_id):
+    """Data for the title autocomplete."""
+    return dict(
+        autocomplete={
+            "recipes": [{"id": r["id"], "title": r["title"]} for r in list_recipes(user_id)],
+            "quick": list(QUICK_TITLES),
+        },
+        quick_titles=QUICK_TITLES,
     )
 
 
@@ -204,7 +242,6 @@ def index():
         return render_template("landing.html")
     anchor = parse_date(request.args.get("week"), date.today())
     weeks, first, last = build_weeks(g.user, anchor)
-    recipes = list_recipes(g.user["id"])
     return render_template(
         "planner/calendar.html",
         weeks=weeks,
@@ -212,12 +249,11 @@ def index():
         next_week=(anchor + timedelta(days=7)).isoformat(),
         showing_today=first <= date.today() <= last and request.args.get("week") is None,
         suggestions=get_suggestions(g.user),
-        recipes=recipes,
         meal_types=MEAL_TYPES,
-        quick_labels=QUICK_LABELS,
         leftover_options=leftover_sources(g.user["id"], first, days_back=7, days_forward=21),
         meal_name=meal_name,
         today=date.today(),
+        **title_options(g.user["id"]),
     )
 
 
@@ -229,9 +265,9 @@ def new_meal():
         if not errors:
             db = get_db()
             db.execute(
-                "INSERT INTO meals (user_id, date, meal_type, recipe_id, label, makes_for, cooked, leftover_of)"
+                "INSERT INTO meals (user_id, date, meal_type, recipe_id, title, makes_for, cooked, leftover_of)"
                 " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                (g.user["id"], data["date"], data["meal_type"], data["recipe_id"], data["label"],
+                (g.user["id"], data["date"], data["meal_type"], data["recipe_id"], data["title"],
                  data["makes_for"], data["cooked"], data["leftover_of"]),
             )
             db.commit()
@@ -242,11 +278,18 @@ def new_meal():
         return render_template("planner/meal_form.html", **form_context(data))
 
     # Pre-fill from the query string, e.g. /meals/new?recipe_id=3 from a recipe page.
+    recipe_id = request.args.get("recipe_id", type=int)
+    recipe = None
+    if recipe_id is not None:
+        recipe = get_db().execute(
+            "SELECT id, title FROM recipes WHERE id = ? AND user_id = ?", (recipe_id, g.user["id"])
+        ).fetchone()
     prefill = dict(
         date=request.args.get("date", date.today().isoformat()),
         meal_type=request.args.get("meal_type", "dinner"),
-        recipe_id=request.args.get("recipe_id", type=int),
-        label="", makes_for=request.args.get("makes_for", g.user["household_size"], type=int),
+        recipe_id=recipe["id"] if recipe else None,
+        title=recipe["title"] if recipe else request.args.get("title", ""),
+        makes_for=request.args.get("makes_for", g.user["household_size"], type=int),
         leftover_of=None, cooked=1,
     )
     return render_template("planner/meal_form.html", **form_context(prefill))
@@ -261,9 +304,9 @@ def edit_meal(meal_id):
         if not errors:
             db = get_db()
             db.execute(
-                "UPDATE meals SET date = ?, meal_type = ?, recipe_id = ?, label = ?, makes_for = ?,"
+                "UPDATE meals SET date = ?, meal_type = ?, recipe_id = ?, title = ?, makes_for = ?,"
                 " cooked = ?, leftover_of = ? WHERE id = ? AND user_id = ?",
-                (data["date"], data["meal_type"], data["recipe_id"], data["label"], data["makes_for"],
+                (data["date"], data["meal_type"], data["recipe_id"], data["title"], data["makes_for"],
                  data["cooked"], data["leftover_of"], meal_id, g.user["id"]),
             )
             db.commit()
@@ -273,7 +316,11 @@ def edit_meal(meal_id):
             flash(e, "error")
         data["id"] = meal_id
         return render_template("planner/meal_form.html", **form_context(data))
-    return render_template("planner/meal_form.html", **form_context(dict(meal)))
+    meal = dict(meal)
+    recipe = get_db().execute("SELECT title FROM recipes WHERE id = ?", (meal["recipe_id"],)).fetchone()
+    if recipe is not None:
+        meal["title"] = recipe["title"]  # show the recipe's current name
+    return render_template("planner/meal_form.html", **form_context(meal))
 
 
 @bp.route("/meals/<int:meal_id>/delete", methods=("POST",))

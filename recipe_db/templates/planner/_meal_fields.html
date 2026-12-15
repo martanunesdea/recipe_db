@@ -1,6 +1,25 @@
-{# Shared fields for adding/editing a calendar entry. Expects: meal (dict or none), recipes,
-   meal_types, quick_labels, leftover_options, meal_name. #}
+{# Shared fields for adding/editing a calendar entry. Expects: meal (dict or none), autocomplete,
+   quick_titles, meal_types, leftover_options, meal_name. #}
 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+<div class="field">
+  <label for="meal-title">What's for this meal?</label>
+  <div class="combo">
+    <input type="text" name="title" id="meal-title" value="{{ meal.title if meal }}" maxlength="120" required
+           autocomplete="off" placeholder="Type a recipe, or anything: “Carrot traybake”, “Eating out”…"
+           role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="meal-title-options"
+           aria-describedby="meal-title-status" list="meal-title-fallback">
+    <ul class="combo-options" id="meal-title-options" role="listbox" aria-label="Suggestions" hidden></ul>
+  </div>
+  {# Without JavaScript the browser's own datalist offers the same suggestions. #}
+  <datalist id="meal-title-fallback">
+    {% for r in autocomplete.recipes %}<option value="{{ r.title }}">{% endfor %}
+    {% for t in quick_titles %}<option value="{{ t }}">{% endfor %}
+  </datalist>
+  <input type="hidden" name="recipe_id" id="meal-recipe-id" value="{{ meal.recipe_id if meal and meal.recipe_id }}">
+  <p class="hint combo-status" id="meal-title-status" aria-live="polite"></p>
+</div>
+
 <div class="field-row">
   <div class="field">
     <label for="meal-date">Date</label>
@@ -18,27 +37,10 @@
   </div>
 </div>
 
-<div class="field recipe-picker">
-  <label for="recipe-filter">Recipe</label>
-  <input type="search" id="recipe-filter" placeholder="Filter recipes…" aria-controls="meal-recipe" autocomplete="off">
-  <select name="recipe_id" id="meal-recipe" size="6" style="margin-top:.35rem">
-    <option value="">— No recipe —</option>
-    {% for r in recipes %}
-      <option value="{{ r.id }}" {% if meal and meal.recipe_id == r.id %}selected{% endif %}>{{ r.title }}</option>
-    {% endfor %}
-  </select>
-</div>
-
-<div class="field">
-  <label for="meal-label">Label <span class="hint">optional with a recipe, e.g. “packed lunch”; required without one</span></label>
-  <input type="text" name="label" id="meal-label" list="label-options" maxlength="120" value="{{ meal.label if meal }}">
-  <datalist id="label-options">{% for l in quick_labels %}<option value="{{ l }}">{% endfor %}</datalist>
-</div>
-
-<div class="field">
+<div class="field" id="leftover-field">
   <label for="meal-leftover">Leftovers from <span class="hint">optional</span></label>
   <select name="leftover_of" id="meal-leftover">
-    <option value="">— Not leftovers —</option>
+    <option value="">— Not specified —</option>
     {% for m in leftover_options if not (meal and meal.id == m.id) %}
       <option value="{{ m.id }}" data-date="{{ m.date }}" {% if meal and meal.leftover_of == m.id %}selected{% endif %}>
         {{ m.date|nice_date }} {{ m.meal_type }}: {{ meal_name(m) }}
@@ -46,3 +48,5 @@
     {% endfor %}
   </select>
 </div>
+
+<script type="application/json" id="meal-autocomplete-data">{{ autocomplete|tojson }}</script>

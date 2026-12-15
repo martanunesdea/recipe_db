@@ -29,7 +29,7 @@ def test_household_size_drives_calendar(client, auth):
     client.post("/settings/", data={"household_size": "3", "units": "metric", "week_start": "monday"})
     from datetime import date
     client.post("/meals/new", data={"date": date.today().isoformat(), "meal_type": "dinner",
-                                    "recipe_id": "1", "makes_for": "2"})
+                                    "title": "Carrot soup", "makes_for": "2"})
     assert "1 more to plan" in client.get("/").data.decode()
 
 

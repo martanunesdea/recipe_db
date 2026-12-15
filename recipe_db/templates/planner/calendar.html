@@ -33,14 +33,13 @@
               {% if slot.entries %}
                 <ul class="entries">
                   {% for e in slot.entries %}
-                    <li class="entry{% if not e.recipe_id %} label-only{% endif %}{% if not e.cooked %} skipped{% endif %}">
+                    <li class="entry{% if not e.recipe_id %} no-recipe{% endif %}{% if not e.cooked %} skipped{% endif %}">
                       <a href="{{ url_for('planner.edit_meal', meal_id=e.id, next=here) }}" title="Edit this meal">
                         {{ meal_name(e) }}
                       </a>
                       <span class="meta">
-                        {%- if e.recipe_id and e.label %}{{ e.label }} · {% endif -%}
+                        {%- if e.leftover_title %}from {{ e.leftover_title }} ({{ e.leftover_date|nice_date }}) · {% endif -%}
                         for {{ e.makes_for }}
-                        {%- if e.leftover_of and e.label|lower != 'leftovers' %} · leftovers{% endif -%}
                         {%- if not e.cooked %} · skipped{% endif -%}
                       </span>
                     </li>
@@ -75,7 +74,7 @@
                   {% if s.seasonal %}<span class="chip season">in season</span>{% endif %}
                   <div class="muted small">{{ s.reason }}</div>
                 </div>
-                <a class="button secondary small" data-recipe-id="{{ s.recipe.id }}"
+                <a class="button secondary small" data-recipe-id="{{ s.recipe.id }}" data-recipe-title="{{ s.recipe.title }}"
                    href="{{ url_for('planner.new_meal', recipe_id=s.recipe.id, next=here) }}">Plan</a>
               </li>
             {% endfor %}

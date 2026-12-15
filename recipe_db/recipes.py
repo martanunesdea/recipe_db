@@ -204,11 +204,7 @@ def edit(recipe_id):
 def delete(recipe_id):
     recipe = get_recipe(recipe_id)
     db = get_db()
-    # Keep calendar history readable: meals that used this recipe keep its name as their label.
-    db.execute(
-        "UPDATE meals SET label = ? WHERE recipe_id = ? AND user_id = ? AND label = ''",
-        (recipe["title"], recipe_id, g.user["id"]),
-    )
+    # Calendar entries keep their own title, so past meals still read correctly afterwards.
     db.execute("DELETE FROM recipes WHERE id = ? AND user_id = ?", (recipe_id, g.user["id"]))
     db.commit()
     flash(f"Deleted “{recipe['title']}”.", "success")

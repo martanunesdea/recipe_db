@@ -79,11 +79,11 @@ def test_cannot_touch_other_users_recipe(client, auth, path, method):
 
 def test_delete_keeps_calendar_history(client, auth, app):
     auth.login()
-    client.post("/meals/new", data={"date": "2026-01-05", "meal_type": "dinner", "recipe_id": "1", "makes_for": "2"})
+    client.post("/meals/new", data={"date": "2026-01-05", "meal_type": "dinner", "title": "Carrot soup", "makes_for": "2"})
     client.post("/recipes/1/delete")
     with app.app_context():
         db = get_db()
         assert db.execute("SELECT * FROM recipes WHERE id = 1").fetchone() is None
         meal = db.execute("SELECT * FROM meals").fetchone()
     assert meal["recipe_id"] is None
-    assert meal["label"] == "Carrot soup"
+    assert meal["title"] == "Carrot soup"
