@@ -1,118 +1,76 @@
+import json
 import sqlite3
+
 import click
 from flask import current_app, g
-from flask.cli import with_appcontext
 
-def init_app(app):
-    app.teardown_appcontext(close_db)
-    app.cli.add_command(init_db_command)
 
 def get_db():
-    if 'db' not in g:
-        g.db = sqlite3.connect(
-            current_app.config['DATABASE'],
-            detect_types=sqlite3.PARSE_DECLTYPES
-        )
+    if "db" not in g:
+        g.db = sqlite3.connect(current_app.config["DATABASE"], detect_types=sqlite3.PARSE_DECLTYPES)
         g.db.row_factory = sqlite3.Row
-
+        g.db.execute("PRAGMA foreign_keys = ON")
     return g.db
 
-def close_db(e=None):
-    db = g.pop('db', None)
 
+def close_db(e=None):
+    db = g.pop("db", None)
     if db is not None:
         db.close()
 
+
 def init_db():
     db = get_db()
+    with current_app.open_resource("schema.sql") as f:
+        db.executescript(f.read().decode("utf8"))
 
-    with current_app.open_resource('schema.sql') as f:
-        db.executescript(f.read().decode('utf8'))
 
-    with current_app.open_resource('test_schema.sql') as f:
-        db.executescript(f.read().decode('utf8'))
+def import_recipes(user_id, recipes):
+    """Insert a list of recipe dicts into a user's collection. Returns the number added."""
+    db = get_db()
+    for r in recipes:
+        db.execute(
+            "INSERT INTO recipes (user_id, title, ingredients, instructions, tags, prep_minutes,"
+            " cook_minutes, servings, diet, suggested_meal, season)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                user_id, r["title"], r["ingredients"], r["instructions"], r.get("tags", ""),
+                r.get("prep_minutes"), r.get("cook_minutes"), r.get("servings"),
+                r.get("diet", ""), r.get("suggested_meal", "any"), r.get("season", ""),
+            ),
+        )
+    db.commit()
+    return len(recipes)
 
-     
 
-@click.command('init-db')
-@with_appcontext
+@click.command("init-db")
 def init_db_command():
     """Clear the existing data and create new tables."""
+    if not click.confirm("This deletes all users, recipes and meals. Continue?", default=False):
+        return
     init_db()
-    click.echo('Initialized the database.')
+    click.echo("Initialised the database.")
+
+
+@click.command("import-recipes")
+@click.argument("username")
+@click.option("--file", "path", default=None, help="JSON file of recipes (defaults to the bundled seed).")
+def import_recipes_command(username, path):
+    """Add recipes from a JSON file into USERNAME's collection."""
+    user = get_db().execute("SELECT id FROM users WHERE username = ?", (username,)).fetchone()
+    if user is None:
+        raise click.ClickException(f"No user called {username!r}. Register in the app first.")
+    if path:
+        with open(path, encoding="utf-8") as f:
+            recipes = json.load(f)
+    else:
+        with current_app.open_resource("seed/recipes.json") as f:
+            recipes = json.loads(f.read().decode("utf8"))
+    count = import_recipes(user["id"], recipes)
+    click.echo(f"Imported {count} recipes for {username}.")
+
 
 def init_app(app):
     app.teardown_appcontext(close_db)
     app.cli.add_command(init_db_command)
-
-
-def db_lookup(table, param, input_param):
-    query = f"SELECT * FROM {table} WHERE {param} = ?;"
-    record = get_db().execute(query, (input_param,)).fetchone()
-    return record
-
-#TODO: def db_insert (table, list_params, input_params)
-
-###############
-#### USERS ####
-###############
-def db_get_user(n, param):
-    user = db_lookup ("users", n, param)
-    return user
-
-def db_add_user(user):
-    db = get_db()
-    query = "INSERT INTO users (username, password, email) VALUES (?, ?, ?);"
-    db.cursor().execute(query, (user["name"], user["password"], user["email"]))
-    db.commit()
-
-def db_is_email_available(email):
-    db = get_db()
-    users = db["users"]
-    if users.find_one({"email": email}) is not None:
-        return False
-    else:
-        return True
-
-###############
-### RECIPES ###
-###############
-def db_get_recipes():
-    db = get_db()
-    recipes = db.execute(
-        'SELECT id, title, ingredients, instructions FROM recipes'
-    ).fetchall()
-
-    return  recipes
-
-def db_text_search(input_param):
-    results = search_string_in_table ("recipes", input_param)
-    return results
-
-def search_string_in_table(table_name, search_string):
-    query = f"SELECT * FROM {table_name} WHERE title LIKE ? OR ingredients LIKE ? OR instructions LIKE ? OR tags LIKE ?;"
-    records = get_db().execute(query, ('%' + search_string + '%','%' + search_string + '%','%' + search_string + '%','%' + search_string + '%')).fetchall()
-    return records
-
-
-def db_insert_recipe(item):
-    db = get_db()
-    query = "INSERT INTO recipes (title, ingredients, instructions, tags) VALUES (?, ?, ?, ?);"
-    db.cursor().execute(query, (item["title"], item["ingredients"], item["instructions"], item["tags"]))
-    db.commit()
-       
-
-def db_update(id, title, ingredients, instructions, tags):
-    db = get_db()
-    query = f"UPDATE recipes SET title = ?, ingredients = ?, instructions = ?, tags = ? WHERE id = ?;"
-    val = (title, ingredients, instructions, tags, id)
-    db.cursor().execute(query, val)
-    db.commit()
-
-def db_delete(id):
-    db = get_db()
-    query = f"DELETE FROM recipes WHERE id = ?;"
-    db.cursor().execute(query, (id,))
-    db.commit()
-    return True
-    
+    app.cli.add_command(import_recipes_command)

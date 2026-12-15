@@ -1,0 +1,28 @@
+{% extends 'base.html' %}
+{% block title %}Plan your meals from your own recipes{% endblock %}
+{% block content %}
+<section class="hero">
+  <h1>Plan the week from recipes you already love</h1>
+  <p>Keep your own recipe collection, put meals on a simple calendar, and get suggestions based on
+     what you haven't cooked for a while and what you were eating this time last year.</p>
+  <a class="button" href="{{ url_for('auth.register') }}">Create an account</a>
+  <a class="button secondary" href="{{ url_for('auth.login') }}">Log in</a>
+</section>
+<section class="features">
+  <div class="card">
+    <h2>📅 A three-week view</h2>
+    <p class="muted">See last week, this week and next week at a glance. Plan lunches and dinners,
+       including leftovers, packed lunches and nights out.</p>
+  </div>
+  <div class="card">
+    <h2>🥕 Cook from what you have</h2>
+    <p class="muted">Search your recipes by ingredient: got carrots left over? Find something that
+       uses them and drop it straight onto the calendar.</p>
+  </div>
+  <div class="card">
+    <h2>💡 Suggestions that remember</h2>
+    <p class="muted">Rediscover forgotten favourites and seasonal dishes, picked from your own
+       cooking history.</p>
+  </div>
+</section>
+{% endblock %}

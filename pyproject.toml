@@ -1,7 +1,7 @@
 [project]
 name = "recipe_db"
 version = "1.0.1"
-description = "Recipe database app"
+description = "Meal planner built on a personal recipe collection"
 dependencies = [
     "flask",
     "flask-wtf"
@@ -17,4 +17,4 @@ testpaths = ["tests"]
 
 [tool.coverage.run]
 branch = true
-source = ["app"]
+source = ["recipe_db"]

@@ -1,0 +1,31 @@
+{% extends 'base.html' %}
+{% set editing = meal and meal.id %}
+{% block title %}{{ 'Edit meal' if editing else 'Add a meal' }}{% endblock %}
+{% block main_class %}narrow{% endblock %}
+{% block content %}
+<div class="card">
+  <h1>{{ 'Edit meal' if editing else 'Add a meal' }}</h1>
+  <form method="post" action="{{ url_for('planner.edit_meal', meal_id=meal.id) if editing else url_for('planner.new_meal') }}">
+    <input type="hidden" name="next" value="{{ next_url }}">
+    {% include 'planner/_meal_fields.html' %}
+    {% if editing %}
+      <div class="field">
+        <label style="font-weight:400"><input type="checkbox" name="skipped" value="1" {% if not meal.cooked %}checked{% endif %}>
+          This meal didn't happen <span class="hint">(skipped meals don't count towards suggestions)</span></label>
+      </div>
+    {% endif %}
+    <div class="form-actions">
+      <button type="submit">{{ 'Save' if editing else 'Add to calendar' }}</button>
+      <a class="button secondary" href="{{ next_url }}">Cancel</a>
+    </div>
+  </form>
+  {% if editing %}
+    <form method="post" action="{{ url_for('planner.delete_meal', meal_id=meal.id) }}" style="margin-top:1rem">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="next" value="{{ next_url }}">
+      <button class="danger" type="submit">Remove from calendar</button>
+    </form>
+  {% endif %}
+</div>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='planner.js') }}"></script>{% endblock %}

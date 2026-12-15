@@ -1,0 +1,70 @@
+{% extends 'base.html' %}
+{% set editing = recipe and recipe.id %}
+{% block title %}{{ 'Edit recipe' if editing else 'Add recipe' }}{% endblock %}
+{% block main_class %}narrow{% endblock %}
+{% block content %}
+<div class="card">
+  <h1>{{ 'Edit “' ~ recipe.title ~ '”' if editing else 'Add a recipe' }}</h1>
+  <form method="post">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="field">
+      <label for="title">Title</label>
+      <input type="text" name="title" id="title" value="{{ recipe.title if recipe }}" maxlength="200" required>
+    </div>
+    <div class="field">
+      <label for="ingredients">Ingredients <span class="hint">one per line</span></label>
+      <textarea name="ingredients" id="ingredients" required>{{ recipe.ingredients if recipe }}</textarea>
+    </div>
+    <div class="field">
+      <label for="instructions">Instructions <span class="hint">one step per line</span></label>
+      <textarea name="instructions" id="instructions" required>{{ recipe.instructions if recipe }}</textarea>
+    </div>
+
+    <div class="field-row">
+      <div class="field">
+        <label for="prep_minutes">Prep time <span class="hint">min</span></label>
+        <input type="number" name="prep_minutes" id="prep_minutes" min="0" value="{{ recipe.prep_minutes if recipe and recipe.prep_minutes is not none }}">
+      </div>
+      <div class="field">
+        <label for="cook_minutes">Cook time <span class="hint">min</span></label>
+        <input type="number" name="cook_minutes" id="cook_minutes" min="0" value="{{ recipe.cook_minutes if recipe and recipe.cook_minutes is not none }}">
+      </div>
+      <div class="field">
+        <label for="servings">Serves</label>
+        <input type="number" name="servings" id="servings" min="1" value="{{ recipe.servings if recipe and recipe.servings is not none }}">
+      </div>
+    </div>
+
+    <div class="field-row">
+      <div class="field">
+        <label for="diet">Diet</label>
+        <input type="text" name="diet" id="diet" list="diet-options" value="{{ recipe.diet if recipe }}" placeholder="e.g. vegetarian">
+        <datalist id="diet-options">{% for d in diet_options %}<option value="{{ d }}">{% endfor %}</datalist>
+      </div>
+      <div class="field">
+        <label for="suggested_meal">Best for</label>
+        <select name="suggested_meal" id="suggested_meal">
+          {% for m in suggested_meals %}
+            <option value="{{ m }}" {% if recipe and recipe.suggested_meal == m %}selected{% endif %}>{{ 'Lunch or dinner' if m == 'any' else m|capitalize }}</option>
+          {% endfor %}
+        </select>
+      </div>
+    </div>
+
+    <div class="field">
+      <label for="season">Season / time of year <span class="hint">comma-separated, e.g. “summer, autumn” or “december”</span></label>
+      <input type="text" name="season" id="season" list="season-options" value="{{ recipe.season if recipe }}">
+      <datalist id="season-options">{% for s in season_options %}<option value="{{ s }}">{% endfor %}</datalist>
+    </div>
+    <div class="field">
+      <label for="tags">Tags <span class="hint">comma-separated, e.g. “pasta, quick, italian”</span></label>
+      <input type="text" name="tags" id="tags" value="{{ recipe.tags if recipe }}">
+    </div>
+
+    <div class="form-actions">
+      <button type="submit">{{ 'Save changes' if editing else 'Add recipe' }}</button>
+      <a class="button secondary" href="{{ url_for('recipes.view', recipe_id=recipe.id) if editing else url_for('recipes.index') }}">Cancel</a>
+    </div>
+  </form>
+</div>
+{% endblock %}

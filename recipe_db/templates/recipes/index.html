@@ -1,40 +1,48 @@
 {% extends 'base.html' %}
-{% block filters %}
-<div class="filter-section">
-  <div class="filter-buttons">
-    <p class="filter-non-tag">Filters</p>
-    {% for filter_word in filter_words %}
-      <a href="{{ url_for('home.filter_recipes', filter=filter_word) }}" class="filter-button">{{ filter_word }}</a>
-    {% endfor %}
-    <a href="{{ url_for('home.filter_recipes', filter="reset") }}" class="filter-non-tag">Reset filters</a>
-  </div>
-
-  <div class="search-container">
-    <form action="{{ url_for('home.search', query='search') }}" method="get">
-      <input type="search" placeholder="Search" name="q" class="search-input">
-      <button type="submit" class="search-button">Search</button>
-    </form> 
-  </div>
+{% block title %}Recipes{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>Recipe collection</h1>
+  <a class="button" href="{{ url_for('recipes.create') }}">+ Add recipe</a>
 </div>
 
-
-{% endblock %}
-
-{% block header %}
-  <h1>{% block title %}{% endblock %}</h1>
-{% endblock %}
-
-{% block content %}
-  <div class="recipe-list">
-  {% for recipe in recipes %}
-    <div class="recipe-title">
-      <a class="action" href="{{ url_for('home.view_full_details', id=recipe['id']) }}">    
-        <p>{{ recipe['title'] }}</p>
-      </a>
-    </div>
-  {% if not loop.last %}
-  <hr>
+<div class="card">
+  <form class="search-bar" method="get" action="{{ url_for('recipes.index') }}" role="search">
+    <input type="search" name="q" value="{{ query }}" placeholder="Search by ingredient, title or anything in the recipe, e.g. carrots" aria-label="Search recipes">
+    <button type="submit">Search</button>
+    {% if query %}<a class="button secondary" href="{{ url_for('recipes.index') }}">Clear</a>{% endif %}
+  </form>
+  {% if tags %}
+    <ul class="chips" aria-label="Popular tags">
+      {% for tag in tags %}<li><a class="chip" href="{{ url_for('recipes.index', q=tag) }}">{{ tag }}</a></li>{% endfor %}
+    </ul>
   {% endif %}
-  {% endfor %}
-  </div>
+
+  {% if query %}
+    <p class="muted small">{{ recipes|length }} of {{ total }} recipes match “{{ query }}”.</p>
+  {% endif %}
+
+  {% if recipes %}
+    <ul class="recipe-list">
+      {% for recipe in recipes %}
+        <li>
+          <div>
+            <a class="title" href="{{ url_for('recipes.view', recipe_id=recipe.id) }}">{{ recipe.title }}</a>
+            <div class="muted small">
+              {% set total_time = (recipe.prep_minutes or 0) + (recipe.cook_minutes or 0) %}
+              {% if total_time %}{{ total_time|minutes }}{% endif %}
+              {% if recipe.diet %}{% if total_time %} · {% endif %}{{ recipe.diet }}{% endif %}
+              {% if recipe.season %} · {{ recipe.season }}{% endif %}
+            </div>
+          </div>
+          <a class="button secondary small" href="{{ url_for('planner.new_meal', recipe_id=recipe.id) }}">Plan it</a>
+        </li>
+      {% endfor %}
+    </ul>
+  {% elif query %}
+    <p>No recipes match “{{ query }}”.</p>
+  {% else %}
+    <p>Your collection is empty. <a href="{{ url_for('recipes.create') }}">Add your first recipe</a>.</p>
+  {% endif %}
+</div>
 {% endblock %}

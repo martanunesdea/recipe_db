@@ -1,0 +1,102 @@
+{% extends 'base.html' %}
+{% block title %}Calendar{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>Meal calendar</h1>
+  <div class="week-nav">
+    <a class="button secondary small" href="{{ url_for('index', week=prev_week) }}" aria-label="Earlier">← Earlier</a>
+    {% if not showing_today %}<a class="button secondary small" href="{{ url_for('index') }}">Today</a>{% endif %}
+    <a class="button secondary small" href="{{ url_for('index', week=next_week) }}" aria-label="Later">Later →</a>
+  </div>
+</div>
+
+{% set here = request.full_path if request.query_string else request.path %}
+{% for week in weeks %}
+  <section class="week" aria-labelledby="week-{{ loop.index }}">
+    <div class="week-title">
+      <h2 id="week-{{ loop.index }}">{{ week.name }}</h2>
+      <span class="muted small">{{ week.start|nice_date }} – {{ week.end|nice_date }}</span>
+    </div>
+    <div class="week-grid">
+      {% for day in week.days %}
+        <div class="day{% if day.is_today %} today{% endif %}{% if day.is_past %} past{% endif %}">
+          <div class="day-head">{{ day.date|nice_date }}</div>
+          {% for meal_type in meal_types %}
+            {% set slot = day.slots[meal_type] %}
+            <div class="slot{% if not slot.entries %} empty{% endif %}"
+                 data-date="{{ day.date.isoformat() }}" data-meal-type="{{ meal_type }}" data-missing="{{ slot.missing }}">
+              <div class="slot-label">
+                <span>{{ meal_type }}</span>
+                <a class="slot-add" href="{{ url_for('planner.new_meal', date=day.date.isoformat(), meal_type=meal_type, makes_for=slot.missing or g.user.household_size, next=here) }}"
+                   aria-label="Add {{ meal_type }} on {{ day.date|nice_date }}">+</a>
+              </div>
+              {% if slot.entries %}
+                <ul class="entries">
+                  {% for e in slot.entries %}
+                    <li class="entry{% if not e.recipe_id %} label-only{% endif %}{% if not e.cooked %} skipped{% endif %}">
+                      <a href="{{ url_for('planner.edit_meal', meal_id=e.id, next=here) }}" title="Edit this meal">
+                        {{ meal_name(e) }}
+                      </a>
+                      <span class="meta">
+                        {%- if e.recipe_id and e.label %}{{ e.label }} · {% endif -%}
+                        for {{ e.makes_for }}
+                        {%- if e.leftover_of and e.label|lower != 'leftovers' %} · leftovers{% endif -%}
+                        {%- if not e.cooked %} · skipped{% endif -%}
+                      </span>
+                    </li>
+                  {% endfor %}
+                </ul>
+                {% if slot.missing %}<div class="slot-missing">{{ slot.missing }} more to plan</div>{% endif %}
+              {% endif %}
+            </div>
+          {% endfor %}
+        </div>
+      {% endfor %}
+    </div>
+  </section>
+{% endfor %}
+
+<section class="card" aria-labelledby="suggestions-title">
+  <h2 id="suggestions-title">Suggestions</h2>
+  {% if not suggestions.has_history %}
+    <p class="muted">Add recipes and meals from last week to see suggestions.</p>
+  {% elif suggestions.empty %}
+    <p class="muted">Nothing to suggest right now: everything has been eaten recently or is already planned.</p>
+  {% else %}
+    <div class="suggestion-groups">
+      {% for group, items in suggestions.groups.items() if items %}
+        <div>
+          <h3>{{ group }}</h3>
+          <ul class="suggestion-list">
+            {% for s in items %}
+              <li>
+                <div>
+                  <a href="{{ url_for('recipes.view', recipe_id=s.recipe.id) }}">{{ s.recipe.title }}</a>
+                  {% if s.seasonal %}<span class="chip season">in season</span>{% endif %}
+                  <div class="muted small">{{ s.reason }}</div>
+                </div>
+                <a class="button secondary small" data-recipe-id="{{ s.recipe.id }}"
+                   href="{{ url_for('planner.new_meal', recipe_id=s.recipe.id, next=here) }}">Plan</a>
+              </li>
+            {% endfor %}
+          </ul>
+        </div>
+      {% endfor %}
+    </div>
+  {% endif %}
+</section>
+
+{# Quick-add dialog (progressive enhancement: the "+" links work without JavaScript too). #}
+<dialog id="meal-dialog" aria-labelledby="meal-dialog-title">
+  <form class="card" method="post" action="{{ url_for('planner.new_meal') }}">
+    <h2 id="meal-dialog-title">Add a meal</h2>
+    <input type="hidden" name="next" value="{{ here }}">
+    {% with meal=none %}{% include 'planner/_meal_fields.html' %}{% endwith %}
+    <div class="form-actions">
+      <button type="submit">Add to calendar</button>
+      <button type="button" class="secondary" data-close>Cancel</button>
+    </div>
+  </form>
+</dialog>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='planner.js') }}"></script>{% endblock %}

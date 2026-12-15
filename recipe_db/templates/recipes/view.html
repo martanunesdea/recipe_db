@@ -1,0 +1,46 @@
+{% extends 'base.html' %}
+{% block title %}{{ recipe.title }}{% endblock %}
+{% block content %}
+<p><a href="{{ url_for('recipes.index') }}">← All recipes</a></p>
+<div class="card">
+  <div class="page-head">
+    <h1>{{ recipe.title }}</h1>
+    <div class="form-actions" style="margin: 0">
+      <a class="button" href="{{ url_for('planner.new_meal', recipe_id=recipe.id) }}">Add to calendar</a>
+      <a class="button secondary" href="{{ url_for('recipes.edit', recipe_id=recipe.id) }}">Edit</a>
+      <form class="inline-form" method="post" action="{{ url_for('recipes.delete', recipe_id=recipe.id) }}"
+            onsubmit="return confirm('Delete this recipe? Meals already on the calendar keep its name.')">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button class="danger" type="submit">Delete</button>
+      </form>
+    </div>
+  </div>
+
+  <div class="recipe-meta">
+    {% if recipe.prep_minutes %}<span>Prep {{ recipe.prep_minutes|minutes }}</span>{% endif %}
+    {% if recipe.cook_minutes %}<span>Cook {{ recipe.cook_minutes|minutes }}</span>{% endif %}
+    {% if recipe.servings %}<span>Serves {{ recipe.servings }}</span>{% endif %}
+    {% if recipe.suggested_meal != 'any' %}<span>Best for {{ recipe.suggested_meal }}</span>{% endif %}
+    <span>
+      {% if history.times %}Eaten {{ history.times }} time{{ 's' if history.times != 1 }}, last on {{ history.last_cooked|nice_date(with_year=true) }}
+      {% else %}Not eaten yet{% endif %}
+    </span>
+  </div>
+  <ul class="chips">
+    {% if recipe.diet %}<li><span class="chip">{{ recipe.diet }}</span></li>{% endif %}
+    {% for s in recipe.season.split(',') if s.strip() %}<li><span class="chip season">{{ s.strip() }}</span></li>{% endfor %}
+    {% for tag in tags %}<li><a class="chip" href="{{ url_for('recipes.index', q=tag) }}">{{ tag }}</a></li>{% endfor %}
+  </ul>
+
+  <div class="recipe-body">
+    <section>
+      <h2>Ingredients</h2>
+      <ul>{% for line in recipe.ingredients.splitlines() if line.strip() %}<li>{{ line }}</li>{% endfor %}</ul>
+    </section>
+    <section>
+      <h2>Instructions</h2>
+      <ol>{% for line in recipe.instructions.splitlines() if line.strip() %}<li>{{ line }}</li>{% endfor %}</ol>
+    </section>
+  </div>
+</div>
+{% endblock %}

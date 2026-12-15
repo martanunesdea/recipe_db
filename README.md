@@ -1,55 +1,75 @@
-# Recipe DB 
-This repository aims to create a user interface to browse through a collection of recipes. The advantage it brings is to find recipes not only by their name, but also by ingredients or text contained within the recipe (e.g. style of cooking, dinner or lunch recipes, number of servings, etc.). 
+# Meal Planner (recipe_db)
 
-The user requirements for this digital recipe cookbook may change over time, but the scope of this project will include:
+A small web app for planning meals from your own recipe collection.
 
+- **Recipe collection**: private to each account. Search by ingredient, title, tags, diet or
+  season ("carrots" also finds "carrot"). Recipes can record prep/cook time, servings, diet,
+  whether they suit lunch or dinner, and the time of year they suit best.
+- **Calendar**: last week, this week and next week. Each day has lunch and dinner. A slot can
+  hold several entries (e.g. one person has cheese on toast while the other has leftovers). Each
+  entry is a recipe and/or a label ("Eating out", "Packed lunch") and says how many people it
+  feeds. Slots that feed fewer people than the household size show how many are still to plan.
+  Entries can point back to the meal they are leftovers from. Planned meals count as eaten unless
+  marked as "didn't happen".
+- **Suggestions**: what you ate around this time last year, what you haven't had for a while,
+  and recipes not yet on the calendar. Recipes in season come first, and anything eaten
+  recently or already planned is left out. The thresholds are in `recipe_db/config.py`
+  (`SUGGEST_*`).
+- **Settings**: household size, week start day (Monday/Sunday), measurement units (stored, not
+  yet applied), password.
 
-- Keeping a collection of recipes, visible to anyone.
-- Authentication system, to register and login users who may want to create or add their recipes.
-- To create a recipe, a user must register and login.
-- To create a recipe, it must have a **title**, a set of **ingredients**, and a set of **instructions**. Otherwise, the creation of the recipe is not successful.
-- Upon creation, the author may edit the contents of the recipe.
-- Search recipe by name
-- Search recipe by ingredient
-- Regex search.
-
-New points to build on:
-- Recipe recommendation system
-- Have a "favourite" recipes page
-- Have a "reduce waste" recommendation system
+One account can be shared by a household.
 
 ## Stack
-The project is run with Flask as the back-end server and MongoDB as the database engine.
+
+Flask, SQLite and server-rendered Jinja templates, with a little vanilla JS for the quick-add
+dialog. Forms are CSRF-protected with Flask-WTF.
 
 ## Project structure
-The main app is inside the folder "Flaskr". It contains
-- "static" folder: For css and js files
-- "templates" folder: For html files
-     - base.html: Base HTML template used in the other templates
-     - "auth" folder: HTML files for the authentication pages
-     - "recipes" folder: HTML files for the recipe interface pages
-- __init__.py - starting point for the app
-- auth.py - blueprint responsible for authentication routes
-- home.py - blueprint responsible for the recipe-interface routes
-- recipe.py - middleware that interacts with db.py for DB tasks
-- user.py - middleware that interacts with db.py for authentication DB tasks
-- db.py - file responsible of managing the DB interactions
 
-The "tests" folder contains the tests.
-The "config.py" file in the main directory contains the different configurations used for development and testing.
+```
+recipe_db/
+  __init__.py      app factory
+  config.py        default settings (overridable with FLASK_* environment variables)
+  db.py            SQLite connection + CLI commands (init-db, import-recipes)
+  schema.sql       users, recipes, meals
+  auth.py          register / login / logout, login_required
+  recipes.py       recipe collection: list, search, add, edit, delete
+  planner.py       landing page, 3-week calendar, add/edit/remove meals
+  suggestions.py   suggestion logic (pure Python, no Flask)
+  settings.py      account settings
+  seed/recipes.json  the original 25 recipes, cleaned up
+  templates/, static/
+tests/             pytest suite
+recipes/           older scripts for parsing recipe text files
+```
 
+## Running locally
 
-## MongodDB structure
-MongoDB is used as the database solution, because it provides more flexibility when it comes to storing varying amounts of text for the "ingredients" and "instructions. 
-The Mongo database instance was generated on Mongo Atlas, and two collections were created: "users" and "recipes".
-- "users" collection: Designed to store the email, username and password hashes. 
-- "recipes" collection: Design to store the details of the recipes. Currently, it doesn't store the author id or author name, although this could be implemented in the future.
+```bash
+python3 -m venv .venv && source .venv/bin/activate
+pip install -e . pytest
+flask --app recipe_db init-db           # creates instance/recipe_db.sqlite
+flask --app recipe_db run --debug
+```
 
-## How to run the project
-Dependencies for the project:
-- Python
-- Flask
-- PyMongo
-- MongoDB Collection - this is running on a cloud instance. It will go dormant after extended periods of being unused. Will need to log in and activate the collection if that's the case.
+Register in the browser, then load the bundled recipes into your account:
 
-On the terminal run "flask run". 
+```bash
+flask --app recipe_db import-recipes <your-username>
+```
+
+Run the tests with `pytest`.
+
+## Configuration / hosting
+
+Settings are read from environment variables prefixed `FLASK_`:
+
+| Variable | Purpose |
+|---|---|
+| `FLASK_SECRET_KEY` | **Required when hosted.** A long random string, e.g. `python -c "import secrets; print(secrets.token_hex(32))"` |
+| `FLASK_DATABASE` | Path to the SQLite file (default `instance/recipe_db.sqlite`) |
+| `FLASK_SESSION_COOKIE_SECURE` | Set to `true` when served over HTTPS |
+| `FLASK_SUGGEST_RECENT_DAYS`, ... | Override any suggestion threshold |
+
+A production server can run the app with, for example, `gunicorn 'recipe_db:create_app()'`.

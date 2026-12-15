@@ -1,0 +1,48 @@
+{# Shared fields for adding/editing a calendar entry. Expects: meal (dict or none), recipes,
+   meal_types, quick_labels, leftover_options, meal_name. #}
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+<div class="field-row">
+  <div class="field">
+    <label for="meal-date">Date</label>
+    <input type="date" name="date" id="meal-date" value="{{ meal.date if meal }}" required>
+  </div>
+  <div class="field">
+    <label for="meal-type">Meal</label>
+    <select name="meal_type" id="meal-type">
+      {% for t in meal_types %}<option value="{{ t }}" {% if meal and meal.meal_type == t %}selected{% endif %}>{{ t|capitalize }}</option>{% endfor %}
+    </select>
+  </div>
+  <div class="field">
+    <label for="meal-makes-for">Makes for <span class="hint">people</span></label>
+    <input type="number" name="makes_for" id="meal-makes-for" min="1" max="20" value="{{ meal.makes_for if meal else g.user.household_size }}" required>
+  </div>
+</div>
+
+<div class="field recipe-picker">
+  <label for="recipe-filter">Recipe</label>
+  <input type="search" id="recipe-filter" placeholder="Filter recipes…" aria-controls="meal-recipe" autocomplete="off">
+  <select name="recipe_id" id="meal-recipe" size="6" style="margin-top:.35rem">
+    <option value="">— No recipe —</option>
+    {% for r in recipes %}
+      <option value="{{ r.id }}" {% if meal and meal.recipe_id == r.id %}selected{% endif %}>{{ r.title }}</option>
+    {% endfor %}
+  </select>
+</div>
+
+<div class="field">
+  <label for="meal-label">Label <span class="hint">optional with a recipe, e.g. “packed lunch”; required without one</span></label>
+  <input type="text" name="label" id="meal-label" list="label-options" maxlength="120" value="{{ meal.label if meal }}">
+  <datalist id="label-options">{% for l in quick_labels %}<option value="{{ l }}">{% endfor %}</datalist>
+</div>
+
+<div class="field">
+  <label for="meal-leftover">Leftovers from <span class="hint">optional</span></label>
+  <select name="leftover_of" id="meal-leftover">
+    <option value="">— Not leftovers —</option>
+    {% for m in leftover_options if not (meal and meal.id == m.id) %}
+      <option value="{{ m.id }}" data-date="{{ m.date }}" {% if meal and meal.leftover_of == m.id %}selected{% endif %}>
+        {{ m.date|nice_date }} {{ m.meal_type }}: {{ meal_name(m) }}
+      </option>
+    {% endfor %}
+  </select>
+</div>
