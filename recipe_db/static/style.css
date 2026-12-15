@@ -79,6 +79,7 @@ input:focus, select:focus, textarea:focus, button:focus-visible, a:focus-visible
   outline: 2px solid var(--accent); outline-offset: 1px;
 }
 .field { margin-bottom: 1rem; }
+.import-card { margin-bottom: 1rem; }
 .field-row { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
 .radio-row { display: flex; gap: 1rem; flex-wrap: wrap; }
 .radio-row label { font-weight: 400; display: flex; align-items: center; gap: .35rem; }

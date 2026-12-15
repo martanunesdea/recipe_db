@@ -1,7 +1,11 @@
+import re
 from collections import Counter
 from datetime import date
 
 from flask import Blueprint, abort, flash, g, redirect, render_template, request, url_for
+
+from recipe_scraper import FetchError, RecipeNotFound, build_recipe
+from recipe_scraper import parse as parse_recipe_page
 
 from .auth import login_required
 from .db import get_db
@@ -127,9 +131,48 @@ FIELDS = ("title", "ingredients", "instructions", "tags", "prep_minutes", "cook_
           "servings", "diet", "suggested_meal", "season")
 
 
-def form_context(recipe=None):
+def form_context(recipe=None, import_url=""):
     return dict(recipe=recipe, suggested_meals=SUGGESTED_MEALS, diet_options=DIET_OPTIONS,
-                season_options=SEASON_OPTIONS)
+                season_options=SEASON_OPTIONS, import_url=import_url)
+
+
+# ---------- import from a web page (see recipe_scraper/) ----------
+
+MAX_SAVED_PAGE_BYTES = 10 * 1024 * 1024
+
+
+def _minutes(text):
+    """'1 hr 15 mins' (recipe_scraper's duration format) -> 75; anything else -> None."""
+    m = re.fullmatch(r"(?:(\d+) hrs?)?\s*(?:(\d+) mins?)?", (text or "").strip())
+    if not m or not any(m.groups()):
+        return None
+    return int(m[1] or 0) * 60 + int(m[2] or 0)
+
+
+def _servings(text):
+    """'Serves 4' or 'Serves 4-6' -> 4; 'Makes 12 muffins' -> None."""
+    m = re.match(r"Serves (\d+)", text or "")
+    return int(m[1]) if m else None
+
+
+def imported_fields(recipe):
+    """A recipe_scraper.Recipe as the values the recipe form expects."""
+    servings = _servings(recipe.serves)
+    extras = [recipe.serves] if recipe.serves and servings is None else []
+    if recipe.source_line():
+        extras.append(recipe.source_line())
+    return {
+        "title": recipe.title,
+        "ingredients": "\n".join(recipe.ingredients),
+        "instructions": "\n".join(recipe.instructions + extras),
+        "tags": ", ".join(recipe.tags),
+        "prep_minutes": _minutes(recipe.prep_time),
+        "cook_minutes": _minutes(recipe.cook_time),
+        "servings": servings,
+        "diet": "",
+        "season": "",
+        "suggested_meal": "any",
+    }
 
 
 # ---------- views ----------
@@ -164,6 +207,39 @@ def create():
             flash(e, "error")
         return render_template("recipes/form.html", **form_context(data))
     return render_template("recipes/form.html", **form_context())
+
+
+@bp.route("/new/import", methods=("POST",))
+@login_required
+def import_recipe():
+    """Parse a recipe from a link or a saved page and pre-fill the new-recipe form."""
+    url = request.form.get("url", "").strip()
+    upload = request.files.get("page")
+
+    def show_error(message):
+        flash(message, "error")
+        return render_template("recipes/form.html", **form_context(import_url=url))
+
+    try:
+        if upload and upload.filename:
+            if not upload.filename.lower().endswith((".html", ".htm")):
+                return show_error("Choose a .html file saved from your browser.")
+            data = upload.read(MAX_SAVED_PAGE_BYTES + 1)
+            if len(data) > MAX_SAVED_PAGE_BYTES:
+                return show_error("That file is too large to be a saved recipe page.")
+            recipe = build_recipe(data.decode("utf-8", errors="replace"), url=url)
+        elif url:
+            if not url.startswith(("http://", "https://")):
+                return show_error("Enter a full link, starting with https://")
+            recipe = parse_recipe_page(url, public_only=True)  # never fetch private addresses
+        else:
+            return show_error("Paste a recipe link, or choose a saved web page.")
+    except (FetchError, RecipeNotFound) as err:
+        return show_error(str(err))
+
+    flash(f"Imported from {recipe.source or recipe.url or 'the saved page'}. "
+          "Check the details, then press Add recipe to save it.", "success")
+    return render_template("recipes/form.html", **form_context(imported_fields(recipe)))
 
 
 @bp.route("/<int:recipe_id>")

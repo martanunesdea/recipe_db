@@ -3,9 +3,30 @@
 {% block title %}{{ 'Edit recipe' if editing else 'Add recipe' }}{% endblock %}
 {% block main_class %}narrow{% endblock %}
 {% block content %}
+{% if not editing %}
+<div class="card import-card">
+  <h2>Import from a web page</h2>
+  <p class="hint">Paste a link from BBC Good Food, Jamie Oliver and most other recipe sites.
+    Some sites (e.g. Waitrose) block this: save the page from your browser
+    (File &gt; Save Page As&hellip;) and choose the saved file instead.</p>
+  <form method="post" action="{{ url_for('recipes.import_recipe') }}" enctype="multipart/form-data">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="field">
+      <label for="import-url">Recipe link</label>
+      <input type="text" name="url" id="import-url" inputmode="url" value="{{ import_url }}"
+             placeholder="https://www.bbcgoodfood.com/recipes/…">
+    </div>
+    <div class="field">
+      <label for="import-page">or a saved web page</label>
+      <input type="file" name="page" id="import-page" accept=".html,.htm">
+    </div>
+    <button type="submit" class="secondary">Import</button>
+  </form>
+</div>
+{% endif %}
 <div class="card">
   <h1>{{ 'Edit “' ~ recipe.title ~ '”' if editing else 'Add a recipe' }}</h1>
-  <form method="post">
+  <form method="post" action="{{ url_for('recipes.edit', recipe_id=recipe.id) if editing else url_for('recipes.create') }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <div class="field">
       <label for="title">Title</label>
