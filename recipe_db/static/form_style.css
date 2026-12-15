@@ -79,3 +79,29 @@
     color: #333;
     margin-bottom: 20px;
 }
+/* "Import from a web page" box on the new-recipe page */
+.import-form {
+    & h2 {
+        margin-top: 0;
+        font-size: 18px;
+        color: #333;
+    }
+
+    & input[type="file"] {
+        display: block;
+        margin-bottom: 20px;
+    }
+}
+
+.my-form .hint {
+    font-size: 13px;
+    font-weight: normal;
+    color: #666;
+}
+
+.my-form .imported {
+    padding: 10px;
+    background-color: #fdf3e7;
+    border-left: 4px solid rgb(221, 165, 109);
+    border-radius: 4px;
+}

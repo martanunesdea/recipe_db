@@ -1,3 +1,4 @@
+import re
 from recipe_db.db import db_get_recipes, db_lookup, db_insert_recipe, db_delete, db_update, db_text_search
 
 # Utilities
@@ -48,11 +49,17 @@ def recipe_get_one(id):
 
     return title, ingredients, instructions, tags
 
+def normalise_tags(tags):
+    """'vegetarian, chilli' -> 'vegetarian\nchilli' (tags are stored one per line)."""
+    if not tags:
+        return tags
+    return '\n'.join(t.strip() for t in re.split(r'[,\n]', tags) if t.strip())
+
 def recipe_add(form):
     title = form['title']
     ingredients = form['ingredients']
     instructions = form['instructions']
-    tags = form['tags']
+    tags = normalise_tags(form['tags'])
    
     if not title or not ingredients or not instructions:
         return('Missing required information.')
@@ -65,7 +72,7 @@ def recipe_update(id, form):
     title = form['title']
     ingredients = form['ingredients']
     instructions = form['instructions']
-    tags = form['tags']
+    tags = normalise_tags(form['tags'])
     if not title:
             return('Title is required.')
     else:

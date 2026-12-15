@@ -5,19 +5,40 @@
 {% endblock %}
 
 {% block content %}
-  <form action="" method="post" class="my-form">
+  <form action="{{ url_for('home.import_recipe') }}" method="post" enctype="multipart/form-data"
+        class="my-form import-form">
+    {{ import_form.hidden_tag() }}
+    <h2>Import from a web page</h2>
+    <p class="hint">Paste a link from BBC Good Food, Jamie Oliver and most other recipe sites.
+      Some sites (e.g. Waitrose) block this: save the page from your browser
+      (File &gt; Save Page As&hellip;) and choose the saved file instead.</p>
+    {{ import_form.url.label }}
+    {{ import_form.url(placeholder="https://www.bbcgoodfood.com/recipes/…") }}
+    {{ import_form.page.label }}
+    {{ import_form.page(accept=".html,.htm") }}
+    {{ import_form.submit() }}
+  </form>
+
+  <form action="{{ url_for('home.create') }}" method="post" class="my-form">
     {{ form.hidden_tag() }}
+    {% if imported %}
+      <p class="imported">Imported from
+        <a href="{{ imported.url }}" target="_blank" rel="noopener">{{ imported.source or imported.url }}</a>.
+        Check the details, edit anything you like, then press Submit to save it.</p>
+    {% endif %}
     <p>
       {{ form.title.label }}<br>
       {{ form.title(cols=10, rows=8) }}<br>
       {{ form.ingredients.label }}<br>
-      {{ form.ingredients(cols=110, rows=8, maxlength=2000) }}<br>
+      {{ form.ingredients(cols=110, rows=12 if imported else 8, maxlength=10000) }}<br>
       {{ form.instructions.label }}<br>
-      {{ form.instructions(cols=110, rows=8, maxlength=2000) }}<br>
-      {{ form.tags.label }}<br>
+      {{ form.instructions(cols=110, rows=12 if imported else 8, maxlength=10000) }}<br>
+      {{ form.tags.label }} <span class="hint">(separate with commas)</span><br>
       {{ form.tags(cols=20, rows=10) }}<br>
-      {% for error in form.title.errors %}
-        <span style="color: red;">[{{ error }}]</span>
+      {% for field in [form.title, form.ingredients, form.instructions, form.tags] %}
+        {% for error in field.errors %}
+          <span style="color: red;">[{{ field.label.text }}: {{ error }}]</span>
+        {% endfor %}
       {% endfor %}
     </p>
     <p>{{ form.submit() }}</p>
